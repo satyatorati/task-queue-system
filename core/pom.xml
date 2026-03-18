@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+                             https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.satya.taskqueue</groupId>
+        <artifactId>task-queue-system</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>core</artifactId>
+    <packaging>jar</packaging>
+    <description>
+        Shared domain model, DTOs, Kafka events, and exceptions.
+        No Spring application context — this is a pure library module.
+    </description>
+
+    <dependencies>
+        <!-- JPA entity annotations + @Version + @PrePersist etc.
+             hibernate-core transitively pulls jakarta.persistence-api.
+             Scope=provided: the actual Hibernate runtime is supplied by
+             spring-boot-starter-data-jpa in each service module. -->
+        <dependency>
+            <groupId>org.hibernate.orm</groupId>
+            <artifactId>hibernate-core</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- Bean Validation annotations (@NotBlank, @Size, @Min, @Max) -->
+        <dependency>
+            <groupId>jakarta.validation</groupId>
+            <artifactId>jakarta.validation-api</artifactId>
+        </dependency>
+
+        <!-- Jackson for JSON (de)serialisation of DTOs and Kafka events -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.datatype</groupId>
+            <artifactId>jackson-datatype-jsr310</artifactId>
+        </dependency>
+
+        <!-- ── Test ── -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- core is a plain JAR library; do NOT apply spring-boot-maven-plugin
+                 here (it would fail without a @SpringBootApplication main class). -->
+        </plugins>
+    </build>
+</project>

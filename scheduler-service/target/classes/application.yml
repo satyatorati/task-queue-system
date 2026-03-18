@@ -1,0 +1,139 @@
+# =============================================================================
+#  scheduler-service  —  application.yml
+#  All runtime values are pulled from environment variables.
+#  Local defaults (after the colon) make the service runnable with
+#  Docker Compose out of the box without any extra configuration.
+#  12-factor: https://12factor.net/config
+# =============================================================================
+
+spring:
+  application:
+    name: scheduler-service
+
+  # ── PostgreSQL / JPA ────────────────────────────────────────────────────────
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/taskqueue}
+    username: ${DB_USERNAME:taskqueue}
+    password: ${DB_PASSWORD:taskqueue}
+    hikari:
+      pool-name: scheduler-pool
+      maximum-pool-size: ${DB_POOL_MAX:10}
+      minimum-idle: ${DB_POOL_MIN:2}
+      connection-timeout: 30000        # ms — fail fast rather than queue callers
+      idle-timeout: 600000             # 10 min
+      max-lifetime: 1800000            # 30 min — below AWS RDS default 1 hr
+      keepalive-time: 300000           # 5 min — prevents mid-idle TCP drops
+
+  jpa:
+    hibernate:
+      ddl-auto: validate               # Flyway owns DDL; Hibernate only validates
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        jdbc:
+          time_zone: UTC               # Always store timestamps in UTC
+    show-sql: false
+    open-in-view: false                # Avoid lazy-load surprises in controllers
+
+  # ── Flyway ──────────────────────────────────────────────────────────────────
+  # Only scheduler-service runs migrations. worker-service sets enabled=false.
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+    out-of-order: false                # Enforce strict version ordering
+
+  # ── Kafka Producer ──────────────────────────────────────────────────────────
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all                        # Wait for all ISR brokers (durability)
+      retries: 3
+      # Spring Boot uses this prefix to set DefaultKafkaProducerFactory#transactionIdPrefix.
+      # Enables kafkaTemplate.executeInTransaction(). In ECS, suffix the task ID:
+      #   KAFKA_TX_ID_PREFIX=scheduler-tx-${ECS_TASK_ID}-
+      transaction-id-prefix: ${KAFKA_TX_ID_PREFIX:scheduler-tx-}
+      properties:
+        # Idempotent producer: exactly-once delivery per partition
+        enable.idempotence: true
+        # Required when idempotence is enabled (guarantees ordering + dedup)
+        max.in.flight.requests.per.connection: 1
+        # Prevent Jackson from embedding Java type info in the JSON body
+        spring.json.add.type.headers: false
+
+    admin:
+      # Topics are auto-created on startup in dev/staging.
+      # In production, set to false and provision via Terraform.
+      auto-create: ${KAFKA_ADMIN_AUTO_CREATE:true}
+
+  # ── Redis ────────────────────────────────────────────────────────────────────
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 4
+          min-idle: 1
+          max-wait: 1000ms
+
+# ── Server ───────────────────────────────────────────────────────────────────
+server:
+  port: ${PORT:8080}
+  shutdown: graceful                   # Wait for in-flight requests on SIGTERM
+
+spring.lifecycle:
+  timeout-per-shutdown-phase: 30s
+
+# =============================================================================
+#  Custom application properties
+# =============================================================================
+
+# ── Kafka topic names & topology ─────────────────────────────────────────────
+kafka:
+  topics:
+    high:   ${KAFKA_TOPIC_HIGH:task.high}
+    medium: ${KAFKA_TOPIC_MEDIUM:task.medium}
+    low:    ${KAFKA_TOPIC_LOW:task.low}
+    dlq:    ${KAFKA_TOPIC_DLQ:task.dlq}
+  partitions:
+    high:   ${KAFKA_PARTITIONS_HIGH:6}
+    medium: ${KAFKA_PARTITIONS_MEDIUM:3}
+    low:    ${KAFKA_PARTITIONS_LOW:1}
+  replication-factor: ${KAFKA_REPLICATION_FACTOR:1}
+
+# ── Application behaviour ─────────────────────────────────────────────────────
+app:
+  # Comma-separated list of valid API keys. Supports multiple keys for rotation:
+  #   API_KEYS=key-v1,key-v2
+  # Spring binds comma-separated env vars to List<String> automatically.
+  api-keys: ${API_KEYS:dev-api-key-change-in-prod}
+
+  job:
+    # Applied when the caller omits maxRetries in the request body
+    default-max-retries: ${JOB_DEFAULT_MAX_RETRIES:3}
+
+  redis:
+    # TTL in seconds for non-terminal job statuses (QUEUED, IN_PROGRESS).
+    # Terminal states (COMPLETED, FAILED, DEAD) always use a 1-hour TTL.
+    status-ttl-seconds: ${REDIS_STATUS_TTL_SECONDS:300}
+
+# ── Actuator / observability ─────────────────────────────────────────────────
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      service: scheduler-service
+      env: ${DEPLOY_ENV:local}

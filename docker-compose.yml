@@ -1,0 +1,177 @@
+version: "3.9"
+
+# =============================================================================
+#  Task Queue System — local development stack
+# =============================================================================
+#
+#  Startup order:
+#    zookeeper → kafka → postgres/redis (parallel)
+#                      → scheduler-service → worker-service → dashboard
+#
+#  Usage:
+#    docker compose up --build -d    # first run (builds JARs + dashboard)
+#    docker compose up -d            # subsequent runs (no rebuild)
+#    docker compose logs -f          # tail all logs
+#    docker compose down -v          # stop and wipe volumes
+#    bash scripts/smoke-test.sh      # end-to-end verification
+
+services:
+
+  # ── Infrastructure ─────────────────────────────────────────────────────────
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.1
+    environment:
+      ZOOKEEPER_CLIENT_PORT:        2181
+      ZOOKEEPER_TICK_TIME:          2000
+      # Whitelist the ruok four-letter command (required in ZK 3.5+)
+      ZOOKEEPER_4LW_COMMANDS_WHITELIST: "ruok,stat,srvr"
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+      - zookeeper_log:/var/lib/zookeeper/log
+    healthcheck:
+      # /dev/tcp is built into bash — no external tool (nc/curl) required
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/localhost/2181' 2>/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.1
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    ports:
+      - "9092:9092"   # exposed to host for CLI tools / local dev
+    environment:
+      KAFKA_BROKER_ID:                                1
+      KAFKA_ZOOKEEPER_CONNECT:                        zookeeper:2181
+      # Two listeners: internal (29092) used by containers, external (9092) for host tools
+      KAFKA_ADVERTISED_LISTENERS:                     PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP:           PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME:               PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR:         1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR:            1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE:                "true"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 15
+      start_period: 30s
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB:       ${POSTGRES_DB:-taskqueue}
+      POSTGRES_USER:     ${POSTGRES_USER:-taskqueue}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taskqueue}
+    ports:
+      - "5433:5432"   # 5432 already in use by local Postgres; connect from host on 5433
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-taskqueue}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6380:6379"   # 6379 already in use by local Redis; connect from host on 6380
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ── Application services ────────────────────────────────────────────────────
+
+  scheduler-service:
+    build:
+      context: .
+      dockerfile: scheduler-service/Dockerfile
+    ports:
+      - "${SCHEDULER_PORT:-8080}:8080"
+    environment:
+      DB_URL:                  jdbc:postgresql://postgres:5432/${POSTGRES_DB:-taskqueue}
+      DB_USERNAME:             ${POSTGRES_USER:-taskqueue}
+      DB_PASSWORD:             ${POSTGRES_PASSWORD:-taskqueue}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092   # internal Docker network listener
+      KAFKA_TX_ID_PREFIX:      scheduler-tx-
+      REDIS_HOST:              ${REDIS_HOST:-redis}
+      REDIS_PORT:              ${REDIS_PORT:-6379}
+      APP_API_KEYS:            ${APP_API_KEYS:-dev-key-1},dev-api-key-change-in-prod
+      DEPLOY_ENV:              docker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    restart: on-failure
+
+  worker-service:
+    build:
+      context: .
+      dockerfile: worker-service/Dockerfile
+    ports:
+      - "${WORKER_PORT:-8081}:8081"
+    environment:
+      DB_URL:                  jdbc:postgresql://postgres:5432/${POSTGRES_DB:-taskqueue}
+      DB_USERNAME:             ${POSTGRES_USER:-taskqueue}
+      DB_PASSWORD:             ${POSTGRES_PASSWORD:-taskqueue}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_CONSUMER_GROUP:    task-worker-group
+      REDIS_HOST:              ${REDIS_HOST:-redis}
+      REDIS_PORT:              ${REDIS_PORT:-6379}
+      DEPLOY_ENV:              docker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      scheduler-service:
+        condition: service_healthy   # Flyway migrations must complete first
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    restart: on-failure
+
+  dashboard:
+    build:
+      context: ./dashboard
+    ports:
+      - "5173:80"
+    depends_on:
+      scheduler-service:
+        condition: service_healthy
+    restart: on-failure
+
+# ── Volumes ───────────────────────────────────────────────────────────────────
+
+volumes:
+  postgres_data:
+  zookeeper_data:
+  zookeeper_log:
+  kafka_data:
+  redis_data:

@@ -1,0 +1,113 @@
+.wrapper {
+  max-width: 600px;
+}
+
+.heading {
+  font-size: 18px;
+  font-weight: 600;
+  margin-bottom: 20px;
+  color: var(--color-text);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  align-items: start;
+  gap: 8px;
+}
+
+.label {
+  font-size: 13px;
+  font-weight: 500;
+  padding-top: 7px;
+  color: var(--color-text);
+}
+
+.input, .select {
+  padding: 7px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  width: 100%;
+}
+.input:focus, .select:focus, .textarea:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px rgba(13,110,253,.15);
+}
+
+.payloadWrap { display: flex; flex-direction: column; gap: 4px; }
+
+.textarea {
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: 'Menlo', 'Monaco', monospace;
+  font-size: 12px;
+  resize: vertical;
+  width: 100%;
+}
+.textarea.invalid { border-color: var(--color-danger); }
+
+.fieldError {
+  font-size: 12px;
+  color: var(--color-danger);
+}
+
+.actions { display: flex; justify-content: flex-end; margin-top: 4px; }
+
+.submitBtn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 20px;
+  background: var(--color-primary);
+  color: #fff;
+  border: none;
+  border-radius: var(--radius);
+  font-weight: 500;
+}
+.submitBtn:hover:not(:disabled) { background: #0b5ed7; }
+.submitBtn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.spinner { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.successCard {
+  margin-top: 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px;
+  background: #d1fae5;
+  border: 1px solid #6ee7b7;
+  border-radius: var(--radius);
+}
+
+.successIcon { color: #059669; margin-top: 2px; }
+
+.successTitle { font-weight: 600; color: #065f46; }
+
+.successId {
+  font-size: 12px;
+  color: #065f46;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.successId code {
+  font-family: monospace;
+  background: rgba(0,0,0,.05);
+  padding: 1px 4px;
+  border-radius: 3px;
+}

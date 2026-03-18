@@ -1,0 +1,146 @@
+# =============================================================================
+#  worker-service  —  application.yml
+#  Mirrors the scheduler-service config where shared (DB, Redis, Kafka brokers)
+#  but uses a Kafka *consumer* configuration instead of a producer.
+# =============================================================================
+
+spring:
+  application:
+    name: worker-service
+
+  # ── PostgreSQL / JPA ────────────────────────────────────────────────────────
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/taskqueue}
+    username: ${DB_USERNAME:taskqueue}
+    password: ${DB_PASSWORD:taskqueue}
+    hikari:
+      pool-name: worker-pool
+      # Workers update job status on every message; size = consumer concurrency
+      maximum-pool-size: ${DB_POOL_MAX:15}
+      minimum-idle: ${DB_POOL_MIN:3}
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      keepalive-time: 300000
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        jdbc:
+          time_zone: UTC
+    show-sql: false
+    open-in-view: false
+
+  # ── Flyway ──────────────────────────────────────────────────────────────────
+  # Schema is exclusively owned by scheduler-service. Workers must NOT run
+  # migrations — doing so from multiple instances would cause race conditions.
+  flyway:
+    enabled: false
+
+  # ── Kafka ────────────────────────────────────────────────────────────────────
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+
+    consumer:
+      group-id: ${KAFKA_CONSUMER_GROUP:task-worker-group}
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      # Only read messages committed by transactional producers (exactly-once)
+      properties:
+        isolation.level: read_committed
+        spring.json.trusted.packages: "com.satya.taskqueue.core.event"
+        spring.json.value.default.type: "com.satya.taskqueue.core.event.JobEvent"
+
+    # Producer is needed for re-enqueue (retry) and DLQ publishing
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 1
+
+    listener:
+      # Manual ACK: offset is committed only after the handler and DB update succeed.
+      # This prevents losing a job if the worker crashes between consume and process.
+      ack-mode: manual
+      # Concurrency is set per-listener bean (HIGH/MEDIUM/LOW have different values).
+      # See kafka.consumer.*.concurrency below.
+
+  # ── Redis ────────────────────────────────────────────────────────────────────
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 4
+          min-idle: 1
+          max-wait: 1000ms
+
+# ── Server ────────────────────────────────────────────────────────────────────
+server:
+  port: ${PORT:8081}
+  shutdown: graceful
+
+spring.lifecycle:
+  timeout-per-shutdown-phase: 60s       # Give in-flight jobs time to complete
+
+# =============================================================================
+#  Custom application properties
+# =============================================================================
+
+kafka:
+  topics:
+    high:   ${KAFKA_TOPIC_HIGH:task.high}
+    medium: ${KAFKA_TOPIC_MEDIUM:task.medium}
+    low:    ${KAFKA_TOPIC_LOW:task.low}
+    dlq:    ${KAFKA_TOPIC_DLQ:task.dlq}
+
+  consumer:
+    # Concurrency = number of threads per listener container = effective parallelism.
+    # Must be <= number of topic partitions to avoid idle threads.
+    high:
+      concurrency: ${KAFKA_CONSUMER_HIGH_CONCURRENCY:6}
+    medium:
+      concurrency: ${KAFKA_CONSUMER_MEDIUM_CONCURRENCY:3}
+    low:
+      concurrency: ${KAFKA_CONSUMER_LOW_CONCURRENCY:1}
+
+worker:
+  retry:
+    # Exponential backoff: delay(n) = min(initialDelayMs * 2^n, maxDelayMs)
+    # Attempt 0 (first retry): 5 s
+    # Attempt 1: 10 s, Attempt 2: 20 s ... capped at 300 s (5 min)
+    initial-delay-ms: ${RETRY_INITIAL_DELAY_MS:5000}
+    max-delay-ms:     ${RETRY_MAX_DELAY_MS:300000}
+
+  consumer:
+    stuck-job-threshold-minutes: ${STUCK_JOB_THRESHOLD_MINUTES:10}
+    stuck-job-max-batch:         ${STUCK_JOB_MAX_BATCH:50}
+
+  scheduler:
+    stuck-job-interval-ms:    ${STUCK_JOB_INTERVAL_MS:60000}
+    overdue-retry-interval-ms: ${OVERDUE_RETRY_INTERVAL_MS:60000}
+
+# ── Actuator / observability ─────────────────────────────────────────────────
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus
+  endpoint:
+    health:
+      show-details: always
+  metrics:
+    tags:
+      service: worker-service
+      env: ${DEPLOY_ENV:local}

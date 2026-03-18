@@ -1,0 +1,111 @@
+.wrapper { display: flex; flex-direction: column; gap: 12px; }
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.heading { font-size: 18px; font-weight: 600; }
+
+.spinner { animation: spin 1s linear infinite; color: var(--color-text-muted); }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.tableWrapper {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--color-surface);
+}
+
+.table th {
+  padding: 10px 12px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  background: #f8f9fa;
+  border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
+}
+
+.table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: middle;
+}
+
+.table tbody tr:last-child td { border-bottom: none; }
+
+.row { cursor: pointer; transition: background 0.1s; }
+.row:hover { background: #f8f9fa; }
+
+.jobId {
+  font-family: monospace;
+  font-size: 12px;
+  background: #f1f3f5;
+  padding: 2px 5px;
+  border-radius: 3px;
+}
+
+.center { text-align: center; }
+
+.reason {
+  font-size: 12px;
+  color: var(--color-danger);
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ts { font-size: 12px; color: var(--color-text-muted); white-space: nowrap; }
+
+.empty {
+  text-align: center;
+  padding: 40px !important;
+  color: var(--color-text-muted);
+  font-size: 16px;
+}
+
+.requeueBtn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border: 1px solid #a3e635;
+  border-radius: var(--radius);
+  background: #fff;
+  color: #365314;
+  font-size: 12px;
+}
+.requeueBtn:hover { background: #ecfccb; }
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.pageBtn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 13px;
+}
+.pageBtn:hover:not(:disabled) { background: #f8f9fa; }
+.pageBtn:disabled { opacity: 0.4; cursor: not-allowed; }
+.pageInfo { font-size: 13px; color: var(--color-text-muted); }

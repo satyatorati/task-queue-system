@@ -1,0 +1,22 @@
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: #fff3cd;
+  border-bottom: 2px solid #ffc107;
+  color: #664d03;
+  font-size: 13px;
+}
+
+.close {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: inherit;
+  padding: 2px;
+  display: flex;
+  align-items: center;
+  opacity: 0.7;
+}
+.close:hover { opacity: 1; }
